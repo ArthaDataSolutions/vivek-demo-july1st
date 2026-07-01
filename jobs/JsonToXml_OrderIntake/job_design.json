@@ -1,0 +1,284 @@
+{
+  "job_name": "JsonToXml_OrderIntake",
+  "analyzer": {
+    "process_description": "This process exposes a web services endpoint that receives an inbound JSON order, assigns correlation properties, converts the JSON into a profiled document, and maps it into a cXML OrderRequest payload. It then posts the cXML to SAP ERP over HTTP and evaluates the returned status code to determine success or failure. On success it logs an informational notification; on failure it logs an error notification and alerts integration operations via email. In both cases it returns an acknowledgment document to the original caller.",
+    "functional_steps": [
+      "receive a JSON order via a web services listener",
+      "set correlation-related document or process properties for tracking",
+      "parse the inbound JSON into the profile \"11111111-aaaa-4000-8000-000000000020\"",
+      "map the parsed JSON order into a cXML OrderRequest structure",
+      "send the cXML payload to SAP ERP using HTTP",
+      "evaluate whether document.dynamic.userdefined.statusCode startsWith '2'",
+      "log success message \"Order accepted by ERP for correlationId=$correlation.id\" when the HTTP status is 2xx",
+      "log error message \"ERP rejected order $correlation.id status=$statusCode\" and alert \"integration-ops@acmecorp.com\" when the HTTP status is not 2xx",
+      "return an acknowledgment document to the caller using profile \"11111111-aaaa-4000-8000-000000000022\""
+    ],
+    "config_values": {
+      "decision_http_status.expression": "document.dynamic.userdefined.statusCode startsWith '2'",
+      "notify_success.level": "INFO",
+      "notify_success.message": "Order accepted by ERP for correlationId=$correlation.id",
+      "notify_failure.level": "ERROR",
+      "notify_failure.message": "ERP rejected order $correlation.id status=$statusCode",
+      "notify_failure.emailRecipients": "integration-ops@acmecorp.com",
+      "connector_erp_http.connectionRef": "11111111-aaaa-4000-8000-000000000010",
+      "connector_erp_http.operationRef": "11111111-aaaa-4000-8000-000000000011",
+      "start_listener.componentRef": "11111111-aaaa-4000-8000-000000000050",
+      "set_correlation_id.componentRef": "11111111-aaaa-4000-8000-000000000060",
+      "data_process_parse_json.profileRef": "11111111-aaaa-4000-8000-000000000020",
+      "map_json_to_cxml.componentRef": "11111111-aaaa-4000-8000-000000000030",
+      "return_documents.profileRef": "11111111-aaaa-4000-8000-000000000022"
+    },
+    "external_refs": [
+      {
+        "type": "connection",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000010",
+        "note": "HTTP connection used by POST cXML to SAP ERP"
+      },
+      {
+        "type": "operation",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000011",
+        "note": "HTTP operation used by POST cXML to SAP ERP"
+      },
+      {
+        "type": "component",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000050",
+        "note": "Web services listener component reference"
+      },
+      {
+        "type": "component",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000060",
+        "note": "Set properties component reference"
+      },
+      {
+        "type": "component",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000030",
+        "note": "Map component reference"
+      },
+      {
+        "type": "profile",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000020",
+        "note": "Inbound JSON profile reference"
+      },
+      {
+        "type": "profile",
+        "id_or_name": "11111111-aaaa-4000-8000-000000000022",
+        "note": "Return acknowledgment profile reference"
+      }
+    ],
+    "complexity_notes": [
+      "Simple linear flow with one decision branch and shared return path",
+      "Uses dynamic document property statusCode for routing logic",
+      "Includes synchronous request/response behavior via return to caller",
+      "Transformation includes JSON parsing plus mapping to cXML"
+    ],
+    "migration_risks": [
+      "HTTP status handling depends on exact population of document.dynamic.userdefined.statusCode",
+      "Listener, map, and setProperties behavior are partly hidden behind referenced components",
+      "ACK response structure cannot be fully rebuilt without profile 11111111-aaaa-4000-8000-000000000022",
+      "Target SAP ERP endpoint details are not visible without connection and operation components"
+    ],
+    "shape_count": 9,
+    "connection_count": 9
+  },
+  "designer": {
+    "summary": "Talend design: expose a synchronous service endpoint for the inbound JSON order, carry correlation-related values as explicit flow fields, parse the JSON with tExtractJSONFields using profileRef 11111111-aaaa-4000-8000-000000000020, map to cXML with tMap, post to SAP ERP with tHTTPClient using the referenced HTTP connection/operation, branch on HTTP status with tFilterRow, log success with tLogRow, log failure with tLogRow plus alert via tSendMail to integration-ops@acmecorp.com, and return the ACK through the service response component using profileRef 11111111-aaaa-4000-8000-000000000022. All previously flagged inventions were removed: no invented correlation derivation, no DLQ semantics, no invented email subject, and the listener/response mechanism is now explicit.",
+    "planned_components": [
+      {
+        "boomi_shape_name": "Set Correlation Properties",
+        "boomi_shape_type": "setProperties",
+        "talend_component": "tMap",
+        "parameters": {
+          "STORE_CORRELATION_FIELDS_AS_COLUMNS": "\"true\"",
+          "IMPLEMENTATION_NOTE": "\"Map/set correlation-related values from the inbound request into explicit flow columns for downstream logging/ACK use; exact source-to-correlation assignment remains TBD from componentRef 11111111-aaaa-4000-8000-000000000060 and must not be invented.\""
+        },
+        "rationale": "Boomi setProperties is best represented in Talend by carrying the needed tracking values as row columns rather than inventing global generation logic. The migration reference says Boomi dynamic document/process properties usually map to row columns or runtime variables in Talend; here row-carried correlation fields are the safest grounded choice because later steps log and return within the same synchronous flow."
+      },
+      {
+        "boomi_shape_name": "Parse Inbound JSON",
+        "boomi_shape_type": "dataProcess",
+        "talend_component": "tExtractJSONFields",
+        "parameters": {
+          "JSON_FIELD": "\"request_body_json\"",
+          "PROFILE_REF": "\"11111111-aaaa-4000-8000-000000000020\"",
+          "READ_BY": "\"JSONPath\""
+        },
+        "rationale": "This unsupported dataProcess shape is a dedicated JSON parsing/extraction step. KB confirms tExtractJSONFields exists and extracts fields from a JSON string column using JSONPath into typed output columns, which fits Boomi action JSONToProfile better than generic Java. The exact field mappings must be built from profile 11111111-aaaa-4000-8000-000000000020."
+      },
+      {
+        "boomi_shape_name": "Map JSON Order -> cXML OrderRequest",
+        "boomi_shape_type": "map",
+        "talend_component": "tMap",
+        "parameters": {
+          "COMPONENT_REF": "\"11111111-aaaa-4000-8000-000000000030\"",
+          "IMPLEMENTATION_NOTE": "\"Map parsed JSON-profile columns into the target cXML OrderRequest structure.\""
+        },
+        "rationale": "KB confirms tMap is Talend's central transformation component for mappings and expressions. It is the direct fit for the Boomi map component reference 11111111-aaaa-4000-8000-000000000030."
+      },
+      {
+        "boomi_shape_name": "POST cXML to SAP ERP",
+        "boomi_shape_type": "connectorAction",
+        "talend_component": "tHTTPClient",
+        "parameters": {
+          "CONNECTION_REF": "\"11111111-aaaa-4000-8000-000000000010\"",
+          "OPERATION_REF": "\"11111111-aaaa-4000-8000-000000000011\"",
+          "IMPLEMENTATION_NOTE": "\"Invoke the external HTTP connection/operation that posts the cXML payload to SAP ERP; endpoint/auth details remain externalized from the referenced Boomi connection and operation.\""
+        },
+        "rationale": "The source connector is explicitly HTTP. tHTTPClient is the appropriate Talend HTTP caller for posting the transformed cXML to SAP ERP while keeping hidden endpoint details externalized."
+      },
+      {
+        "boomi_shape_name": "HTTP 2xx?",
+        "boomi_shape_type": "decision",
+        "talend_component": "tFilterRow",
+        "parameters": {
+          "USE_ADVANCED_MODE": "\"true\"",
+          "CONDITION": "\"statusCode != null && String.valueOf(statusCode).startsWith(\\\"2\\\")\"",
+          "SOURCE_EXPRESSION": "\"document.dynamic.userdefined.statusCode startsWith '2'\""
+        },
+        "rationale": "KB confirms tFilterRow routes matching rows to Filter and non-matching rows to Reject, which matches the Boomi decision branch. Advanced mode is appropriate to mirror the startsWith('2') logic against the Talend row field carrying the HTTP status code."
+      },
+      {
+        "boomi_shape_name": "Notify Success",
+        "boomi_shape_type": "notify",
+        "talend_component": "tLogRow",
+        "parameters": {
+          "LEVEL": "\"INFO\"",
+          "MESSAGE_TEMPLATE": "\"Order accepted by ERP for correlationId=$correlation.id\""
+        },
+        "rationale": "KB confirms tLogRow is the standard Talend logging sink for row-flow inspection/output. For this Boomi notify step, use it to emit the success notification text without inventing extra Talend formatting settings."
+      },
+      {
+        "boomi_shape_name": "Failure Log",
+        "boomi_shape_type": "notify",
+        "talend_component": "tLogRow",
+        "parameters": {
+          "LEVEL": "\"ERROR\"",
+          "MESSAGE_TEMPLATE": "\"ERP rejected order $correlation.id status=$statusCode\""
+        },
+        "rationale": "The source failure notify logs an error message. tLogRow covers the logging portion. The component is intentionally scoped only to logging and does not introduce unsupported DLQ behavior."
+      },
+      {
+        "boomi_shape_name": "Failure Alert Email",
+        "boomi_shape_type": "notify",
+        "talend_component": "tSendMail",
+        "parameters": {
+          "TO": "\"integration-ops@acmecorp.com\"",
+          "MESSAGE": "\"ERP rejected order $correlation.id status=$statusCode\"",
+          "SUBJECT": "\"\""
+        },
+        "rationale": "KB confirms tSendMail is the dedicated Talend component for email alerts. The source explicitly provides recipient and failure message text, so those are carried over. Subject is left unspecified/blank rather than invented, per reviewer guidance."
+      },
+      {
+        "boomi_shape_name": "Receive JSON Order (Web Services Listener) + Return ACK to Caller",
+        "boomi_shape_type": "start + returnDocuments",
+        "talend_component": "tRESTRequest + tRESTResponse",
+        "parameters": {
+          "LISTENER_COMPONENT_REF": "\"11111111-aaaa-4000-8000-000000000050\"",
+          "REQUEST_RESPONSE_PATTERN": "\"synchronous\"",
+          "RETURN_PROFILE_REF": "\"11111111-aaaa-4000-8000-000000000022\"",
+          "IMPLEMENTATION_NOTE": "\"Expose the inbound service endpoint using Talend service components, accept the JSON request body, and send the final ACK payload back synchronously to the caller. Endpoint/resource details and exact ACK schema remain driven by external component/profile refs.\""
+        },
+        "rationale": "The reviewer required an explicit inbound web-service listener and an explicit synchronous response mechanism. For a service endpoint in Talend, the dedicated pattern is request/response service exposure components rather than generic Java. This consolidated pair covers both the Boomi web services listener start and the returnDocuments sink while keeping endpoint details externalized because only component/profile references are available."
+      }
+    ]
+  },
+  "structure": {
+    "components": [
+      {
+        "unique_name": "tRESTRequest_ReceiveJSONOrderWebServices",
+        "component": "tRESTRequest"
+      },
+      {
+        "unique_name": "tMap_SetCorrelationProperties",
+        "component": "tMap"
+      },
+      {
+        "unique_name": "tExtractJSONFields_ParseInboundJSON",
+        "component": "tExtractJSONFields"
+      },
+      {
+        "unique_name": "tMap_MapJSONOrderCXMLOrderRequest",
+        "component": "tMap"
+      },
+      {
+        "unique_name": "tHTTPClient_POSTCXMLToSAPERP",
+        "component": "tHTTPClient"
+      },
+      {
+        "unique_name": "tFilterRow_HTTP2xx",
+        "component": "tFilterRow"
+      },
+      {
+        "unique_name": "tLogRow_NotifySuccess",
+        "component": "tLogRow"
+      },
+      {
+        "unique_name": "tLogRow_RouteToDLQAlert",
+        "component": "tLogRow"
+      },
+      {
+        "unique_name": "tSendMail_FailureAlert",
+        "component": "tSendMail"
+      },
+      {
+        "unique_name": "tRESTResponse_ReturnACKToCaller",
+        "component": "tRESTResponse"
+      }
+    ],
+    "connections": [
+      {
+        "source": "tRESTRequest_ReceiveJSONOrderWebServices",
+        "target": "tMap_SetCorrelationProperties",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tMap_SetCorrelationProperties",
+        "target": "tExtractJSONFields_ParseInboundJSON",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tExtractJSONFields_ParseInboundJSON",
+        "target": "tMap_MapJSONOrderCXMLOrderRequest",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tMap_MapJSONOrderCXMLOrderRequest",
+        "target": "tHTTPClient_POSTCXMLToSAPERP",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tHTTPClient_POSTCXMLToSAPERP",
+        "target": "tFilterRow_HTTP2xx",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tFilterRow_HTTP2xx",
+        "target": "tLogRow_NotifySuccess",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tFilterRow_HTTP2xx",
+        "target": "tLogRow_RouteToDLQAlert",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tLogRow_NotifySuccess",
+        "target": "tRESTResponse_ReturnACKToCaller",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tLogRow_RouteToDLQAlert",
+        "target": "tRESTResponse_ReturnACKToCaller",
+        "connector": "FLOW"
+      }
+    ],
+    "context_parameters": [],
+    "connector_counts": {
+      "FLOW": 9
+    },
+    "node_count": 10,
+    "connection_count": 9,
+    "isolated_nodes": [
+      "tSendMail_FailureAlert"
+    ]
+  }
+}

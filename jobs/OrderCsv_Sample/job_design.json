@@ -1,0 +1,128 @@
+{
+  "job_name": "OrderCsv_Sample",
+  "analyzer": {
+    "process_description": "This process reads an orders CSV file from a disk directory, interprets it as a flat-file dataset with four fields, and transforms the records into a customer-oriented output structure. It renames and passes through selected fields from the source schema to the target schema, then writes the transformed data to a new CSV file in an output directory. The flow is linear from file input to mapping to file output, with no explicit branching, validation, or error-handling logic shown in the XML.",
+    "functional_steps": [
+      "start the process",
+      "read orders data from disk file \"orders.csv\" in directory \"${ORDER_INPUT_DIR}\" as comma-delimited CSV with header row",
+      "parse input columns \"order_id\", \"customer_name\", \"amount\", and \"order_date\" using the flat-file profile",
+      "map field \"order_id\" to \"order_id\"",
+      "map field \"customer_name\" to \"customer\"",
+      "map field \"amount\" to \"total_amount\"",
+      "map field \"order_date\" to \"order_date\"",
+      "write transformed records to disk file \"customer_orders.csv\" in directory \"${ORDER_OUTPUT_DIR}\" as comma-delimited CSV with header row",
+      "end the process"
+    ],
+    "config_values": {
+      "directory": "${ORDER_OUTPUT_DIR}",
+      "fileName": "customer_orders.csv",
+      "delimiter": ",",
+      "hasHeader": "true",
+      "includeHeader": "true",
+      "ORDER_INPUT_DIR": "${ORDER_INPUT_DIR}",
+      "ORDER_OUTPUT_DIR": "${ORDER_OUTPUT_DIR}"
+    },
+    "external_refs": [],
+    "complexity_notes": [
+      "Simple linear file-to-file integration with one field mapping step",
+      "Input and output directories are environment/property-driven",
+      "CSV structure is explicitly defined in the embedded flat-file profile"
+    ],
+    "migration_risks": [
+      "CSV parsing behavior must preserve header handling and comma delimiter settings",
+      "Date and decimal type handling may differ across platforms",
+      "Output column names must match mapped target names exactly"
+    ],
+    "shape_count": 5,
+    "connection_count": 4
+  },
+  "designer": {
+    "summary": "The Talend job is a simple linear flow: tFileInputDelimited reads and parses orders.csv, tMap renames the required fields, and tFileOutputDelimited writes customer_orders.csv. The topology stays close to the Boomi process, but Talend naturally handles the flat-file parsing directly in the input component rather than as a separate profile-processing step.",
+    "planned_components": [
+      {
+        "boomi_shape_name": "Read Orders CSV",
+        "boomi_shape_type": "connectoraction",
+        "talend_component": "tFileInputDelimited",
+        "parameters": {
+          "File name/Stream": "context.ORDER_INPUT_DIR + \"/orders.csv\"",
+          "Field separator": "\",\"",
+          "Header": "1",
+          "Row separator": "\"\\n\"",
+          "CSV options": "true",
+          "Schema": "\"order_id,customer_name,amount,order_date\""
+        },
+        "rationale": "Reads the source CSV from the context-driven input directory with comma delimiter and one header row, matching the Boomi disk Get plus flat-file profile parsing. This single component covers both file access and row parsing."
+      },
+      {
+        "boomi_shape_name": "Map Order Fields",
+        "boomi_shape_type": "map",
+        "talend_component": "tMap",
+        "parameters": {
+          "Expressions": "\"order_id -> order_id; customer_name -> customer; amount -> total_amount; order_date -> order_date\""
+        },
+        "rationale": "tMap is the standard Talend component for simple field renaming and pass-through mapping. It implements the Boomi map without needing custom code."
+      },
+      {
+        "boomi_shape_name": "Write Customer CSV",
+        "boomi_shape_type": "connectoraction",
+        "talend_component": "tFileOutputDelimited",
+        "parameters": {
+          "File Name": "context.ORDER_OUTPUT_DIR + \"/customer_orders.csv\"",
+          "Field separator": "\",\"",
+          "Include header": "true",
+          "Row separator": "\"\\n\"",
+          "Append": "false",
+          "Create directory if not exists": "true",
+          "Schema": "\"order_id,customer,total_amount,order_date\""
+        },
+        "rationale": "Writes the mapped rows to the target CSV in the context-driven output directory with comma delimiter and header row. This matches the Boomi disk Send behavior for a straightforward file export."
+      }
+    ]
+  },
+  "structure": {
+    "components": [
+      {
+        "unique_name": "tFileInputDelimited_ReadOrdersCSV",
+        "component": "tFileInputDelimited"
+      },
+      {
+        "unique_name": "tMap_MapOrderFields",
+        "component": "tMap"
+      },
+      {
+        "unique_name": "tFileOutputDelimited_WriteCustomerCSV",
+        "component": "tFileOutputDelimited"
+      }
+    ],
+    "connections": [
+      {
+        "source": "tFileInputDelimited_ReadOrdersCSV",
+        "target": "tMap_MapOrderFields",
+        "connector": "FLOW"
+      },
+      {
+        "source": "tMap_MapOrderFields",
+        "target": "tFileOutputDelimited_WriteCustomerCSV",
+        "connector": "FLOW"
+      }
+    ],
+    "context_parameters": [
+      {
+        "name": "ORDER_INPUT_DIR",
+        "value": "",
+        "type": "id_Directory"
+      },
+      {
+        "name": "ORDER_OUTPUT_DIR",
+        "value": "",
+        "type": "id_Directory"
+      }
+    ],
+    "connector_counts": {
+      "FLOW": 2
+    },
+    "node_count": 3,
+    "connection_count": 2,
+    "isolated_nodes": []
+  }
+}
